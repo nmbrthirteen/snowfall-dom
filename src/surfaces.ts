@@ -62,8 +62,16 @@ export function beginPass() {
   resolved.clear();
 }
 
+function pageCanvas(): string {
+  const scheme = getComputedStyle(document.documentElement).colorScheme;
+  const dark =
+    scheme.includes("dark") &&
+    (!scheme.includes("light") || window.matchMedia("(prefers-color-scheme: dark)").matches);
+  return dark ? "rgb(0, 0, 0)" : "rgb(255, 255, 255)";
+}
+
 function backgroundBehind(node: Element | null): string {
-  if (!node) return "rgb(0, 0, 0)";
+  if (!node) return pageCanvas();
   const known = resolved.get(node);
   if (known) return known;
   const own = getComputedStyle(node).backgroundColor;

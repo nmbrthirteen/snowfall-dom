@@ -58,7 +58,7 @@ function page() {
     location: { pathname: "/" },
     Element: Card,
     HTMLElement: Card,
-    getComputedStyle: () => ({ opacity: "1", filter: "none", pointerEvents: "auto" }),
+    getComputedStyle: () => ({ opacity: "1", filter: "none", pointerEvents: "auto", colorScheme: "normal" }),
     IntersectionObserver: class extends Observer {
       constructor(private notify: (entries: { target: Card; isIntersecting: boolean }[]) => void) {
         super();
