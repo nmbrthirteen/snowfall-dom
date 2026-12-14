@@ -35,6 +35,13 @@ describe("configure", () => {
     expect(typeof SNOW.cap).toBe("object");
   });
 
+  test("turns the snowman off and back on", () => {
+    configure({ snowman: false });
+    expect(SNOW.snowman).toBe(false);
+    configure();
+    expect(SNOW.snowman).toBe(true);
+  });
+
   test("resets to defaults between runs", () => {
     configure({ color: "#000000", wind: { base: 40 } });
     configure();

@@ -1,15 +1,13 @@
 import { CAP_STEP, SNOW, type SnowConfig, type SnowTone } from "./config";
+import { between, clamp } from "./math";
 
 type Icicle = { x: number; length: number; width: number };
 type Drop = Icicle & { drip: boolean; lean: number };
 type Frost = {
-  from: number;
-  to: number;
   crust: Float32Array;
   curtain: Drop[];
-  grains: Array<{ x: number; lift: number; r: number }>;
+  grains: Array<{ t: number; lift: number; r: number }>;
   glints: Array<{ at: number; length: number }>;
-  reach: number;
 };
 
 export type Cap = {
@@ -24,10 +22,13 @@ export type Cap = {
   dirty: boolean;
   image: HTMLCanvasElement;
   hang: number;
+  width: number;
+  height: number;
 };
 
 const STEP = CAP_STEP;
-const PAD = 4;
+export const CAP_PAD = 4;
+const PAD = CAP_PAD;
 const HANG = 10;
 const FROZEN_HANG = 28;
 
@@ -35,32 +36,37 @@ const taper = (t: number) => Math.sin(Math.PI * t) ** 0.3;
 
 export function createCap(span: number, frozenFace = 0): Cap {
   const count = Math.max(2, Math.ceil(span / STEP) + 1);
-  const peak = Math.min(SNOW.cap.maxHeight, Math.max(SNOW.cap.minHeight, span * 0.06));
-  const [minFill, maxFill] = SNOW.cap.initialFill;
-  const fill = minFill + Math.random() * (maxFill - minFill);
-  const waves = Array.from({ length: 3 }, (_, i) => ({
-    freq: (i + 1) * (1.5 + Math.random() * 2),
-    phase: Math.random() * Math.PI * 2,
-    amp: 0.18 / (i + 1),
-  }));
-  const frost = frozenFace > 0 ? createFrost(span, frozenFace) : null;
+  const peak = clamp(span * 0.06, SNOW.cap.minHeight, SNOW.cap.maxHeight);
+  const reach = Math.min(FROZEN_HANG - 4, frozenFace * 0.45);
+  const frost = frozenFace > 0 ? createFrost(span, reach) : null;
   const heights = new Float32Array(count);
   const limits = new Float32Array(count);
-  for (let i = 0; i < count; i++) {
-    const t = i / (count - 1);
-    let lumps = 1;
-    for (const w of waves) lumps += w.amp * Math.sin(t * w.freq * Math.PI * 2 + w.phase);
-    limits[i] = frost ? 0 : peak * taper(t) * lumps;
-    heights[i] = limits[i] * fill;
-  }
   const icicles: Icicle[] = [];
-  if (!frost && span >= SNOW.cap.icicleMinSpan) {
-    const count = 1 + Math.floor(Math.random() * 3);
+
+  if (!frost) {
+    const fill = between(SNOW.cap.initialFill);
+    const waves = Array.from({ length: 3 }, (_, i) => ({
+      freq: (i + 1) * (1.5 + Math.random() * 2),
+      phase: Math.random() * Math.PI * 2,
+      amp: 0.18 / (i + 1),
+    }));
     for (let i = 0; i < count; i++) {
-      const t = i === 2 ? 0.35 + Math.random() * 0.3 : i === 0 ? 0.06 + Math.random() * 0.14 : 0.8 + Math.random() * 0.14;
-      icicles.push({ x: t * span, length: 4 + Math.random() * 6, width: 1.6 + Math.random() * 1.2 });
+      const t = i / (count - 1);
+      let lumps = 1;
+      for (const w of waves) lumps += w.amp * Math.sin(t * w.freq * Math.PI * 2 + w.phase);
+      limits[i] = peak * taper(t) * lumps;
+      heights[i] = limits[i] * fill;
+    }
+    if (span >= SNOW.cap.icicleMinSpan) {
+      const icicleCount = 1 + Math.floor(Math.random() * 3);
+      for (let i = 0; i < icicleCount; i++) {
+        const t = i === 2 ? 0.35 + Math.random() * 0.3 : i === 0 ? 0.06 + Math.random() * 0.14 : 0.8 + Math.random() * 0.14;
+        icicles.push({ x: t * span, length: 4 + Math.random() * 6, width: 1.6 + Math.random() * 1.2 });
+      }
     }
   }
+
+  const hang = frost ? reach + 4 : HANG;
   return {
     heights,
     icicles,
@@ -72,14 +78,13 @@ export function createCap(span: number, frozenFace = 0): Cap {
     tone: "dark",
     dirty: true,
     image: document.createElement("canvas"),
-    hang: frost ? Math.min(FROZEN_HANG, frost.reach + 4) : HANG,
+    hang,
+    width: span + PAD * 2,
+    height: peak + PAD + hang,
   };
 }
 
-function createFrost(span: number, face: number): Frost {
-  const from = 0;
-  const to = span;
-  const reach = Math.min(FROZEN_HANG - 4, face * 0.45);
+function createFrost(span: number, reach: number): Frost {
   const crust = new Float32Array(Math.max(2, Math.ceil(span / STEP) + 1));
   const phase = Math.random() * Math.PI * 2;
   for (let i = 0; i < crust.length; i++) {
@@ -87,7 +92,7 @@ function createFrost(span: number, face: number): Frost {
     const edge = Math.min(1, Math.min(t, 1 - t) * 8);
     crust[i] = (1.8 + 0.9 * Math.sin(t * 7 + phase) ** 2 + Math.random() * 0.4) * edge;
   }
-  const count = Math.max(2, Math.min(6, Math.round(span / 40)));
+  const count = clamp(Math.round(span / 40), 2, 6);
   const curtain: Drop[] = [];
   for (let i = 0; i < count; i++) {
     const x = span * (0.12 + 0.76 * ((i + 0.2 + Math.random() * 0.6) / count));
@@ -101,7 +106,7 @@ function createFrost(span: number, face: number): Frost {
     });
   }
   const grains = Array.from({ length: Math.round(span / 2.5) }, () => ({
-    x: Math.random() * span,
+    t: Math.random(),
     lift: Math.random() * 1.4,
     r: 0.35 + Math.random() * 0.5,
   }));
@@ -109,34 +114,52 @@ function createFrost(span: number, face: number): Frost {
     at: 0.1 + Math.random() * 0.7,
     length: 4 + Math.random() * 10,
   }));
-  return { from, to, reach, crust, curtain, grains, glints };
+  return { crust, curtain, grains, glints };
 }
 
 export function isIce(cap: Cap, along: number) {
-  return cap.frost !== null && along >= cap.frost.from && along <= cap.frost.to;
+  return cap.frost !== null && along >= 0 && along <= cap.span;
 }
 
 type Palette = SnowConfig["tones"][SnowTone];
 
-function drawIcicle(ctx: CanvasRenderingContext2D, drop: Drop, top: number, palette: Palette) {
-  const { x, length, width, lean } = drop;
+function linearGrad(
+  ctx: CanvasRenderingContext2D,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  c0: string,
+  c1: string,
+  midOffset?: number,
+  midColor?: string,
+) {
+  const g = ctx.createLinearGradient(x0, y0, x1, y1);
+  g.addColorStop(0, c0);
+  if (midColor !== undefined && midOffset !== undefined) g.addColorStop(midOffset, midColor);
+  g.addColorStop(1, c1);
+  return g;
+}
+
+function outlineStroke(ctx: CanvasRenderingContext2D, palette: Palette, lineWidth: number, path?: Path2D) {
+  if (palette.outline === "transparent") return;
+  ctx.strokeStyle = palette.outline;
+  ctx.lineWidth = lineWidth;
+  if (path) ctx.stroke(path);
+  else ctx.stroke();
+}
+
+function drawIcicle(ctx: CanvasRenderingContext2D, drop: Drop, x: number, top: number, palette: Palette) {
+  const { length, width, lean } = drop;
   const tipX = x + lean;
   const tip = top + length;
-  const body = ctx.createLinearGradient(x - width, 0, x + width, 0);
-  body.addColorStop(0, palette.glaze);
-  body.addColorStop(0.4, palette.ice);
-  body.addColorStop(1, palette.glazeDeep);
-  ctx.fillStyle = body;
+  ctx.fillStyle = linearGrad(ctx, x - width, 0, x + width, 0, palette.glaze, palette.glazeDeep, 0.4, palette.ice);
   const cone = new Path2D();
   cone.moveTo(x - width, top);
   cone.bezierCurveTo(x - width * 0.7, top + length * 0.35, tipX - width * 0.2, tip - length * 0.25, tipX, tip);
   cone.bezierCurveTo(tipX + width * 0.2, tip - length * 0.25, x + width * 0.7, top + length * 0.35, x + width, top);
   ctx.fill(cone);
-  if (palette.outline !== "transparent") {
-    ctx.strokeStyle = palette.outline;
-    ctx.lineWidth = 0.5;
-    ctx.stroke(cone);
-  }
+  outlineStroke(ctx, palette, 0.5, cone);
   ctx.strokeStyle = palette.highlight;
   ctx.lineWidth = 0.5;
   ctx.beginPath();
@@ -154,36 +177,28 @@ function drawIcicle(ctx: CanvasRenderingContext2D, drop: Drop, top: number, pale
   }
 }
 
-function drawIce(ctx: CanvasRenderingContext2D, frost: Frost, base: number, palette: Palette) {
-  const from = PAD + frost.from;
-  const to = PAD + frost.to;
+function drawIce(ctx: CanvasRenderingContext2D, frost: Frost, span: number, base: number, palette: Palette) {
+  const from = PAD;
+  const to = PAD + span;
   const last = frost.crust.length - 1;
-  const xAt = (i: number) => from + (i / last) * (to - from);
-  const crustAt = (x: number) => frost.crust[Math.max(0, Math.min(last, Math.round(((x - from) / (to - from)) * last)))];
+  const xAt = (i: number) => from + (i / last) * span;
 
-  for (const drop of frost.curtain) drawIcicle(ctx, { ...drop, x: PAD + drop.x }, base - 0.5, palette);
+  for (const drop of frost.curtain) drawIcicle(ctx, drop, PAD + drop.x, base - 0.5, palette);
 
   const crust = new Path2D();
   crust.moveTo(from, base + 0.8);
   for (let i = 0; i <= last; i++) crust.lineTo(xAt(i), base - frost.crust[i]);
   crust.lineTo(to, base + 0.8);
   crust.closePath();
-  const fill = ctx.createLinearGradient(0, base - 3, 0, base + 0.8);
-  fill.addColorStop(0, palette.glaze);
-  fill.addColorStop(1, palette.glazeDeep);
-  ctx.fillStyle = fill;
+  ctx.fillStyle = linearGrad(ctx, 0, base - 3, 0, base + 0.8, palette.glaze, palette.glazeDeep);
   ctx.fill(crust);
-  if (palette.outline !== "transparent") {
-    ctx.strokeStyle = palette.outline;
-    ctx.lineWidth = 0.5;
-    ctx.stroke(crust);
-  }
+  outlineStroke(ctx, palette, 0.5, crust);
 
   ctx.fillStyle = palette.rime;
   ctx.beginPath();
   for (const grain of frost.grains) {
-    const x = from + grain.x;
-    const y = base - crustAt(x) - grain.lift + 0.4;
+    const x = from + grain.t * span;
+    const y = base - frost.crust[Math.round(grain.t * last)] - grain.lift + 0.4;
     ctx.moveTo(x + grain.r, y);
     ctx.arc(x, y, grain.r, 0, Math.PI * 2);
   }
@@ -192,7 +207,7 @@ function drawIce(ctx: CanvasRenderingContext2D, frost: Frost, base: number, pale
   ctx.beginPath();
   for (const glint of frost.glints) {
     const start = Math.round(glint.at * last);
-    const end = Math.min(last, start + Math.max(1, Math.round((glint.length / (to - from)) * last)));
+    const end = Math.min(last, start + Math.max(1, Math.round((glint.length / span) * last)));
     ctx.moveTo(xAt(start), base - frost.crust[start] + 1);
     for (let i = start + 1; i <= end; i++) ctx.lineTo(xAt(i), base - frost.crust[i] + 1);
   }
@@ -213,7 +228,7 @@ export function addSnow(cap: Cap, localX: number, amount: number, sigma: number 
     const d = (i - center) * STEP;
     const before = cap.heights[i];
     const next = before + amount * Math.exp(-(d * d) / (2 * sigma * sigma));
-    cap.heights[i] = Math.max(0, Math.min(cap.limits[i], next));
+    cap.heights[i] = clamp(next, 0, cap.limits[i]);
     changed += Math.abs(cap.heights[i] - before);
   }
   if (changed > 0.01) cap.dirty = true;
@@ -245,10 +260,8 @@ export function capHeightAt(cap: Cap, localX: number): number {
 }
 
 function render(cap: Cap, dpr: number) {
-  const { heights, image } = cap;
+  const { heights, image, width: w, height: h } = cap;
   const palette = SNOW.tones[cap.tone];
-  const w = cap.span + PAD * 2;
-  const h = cap.peak + PAD + cap.hang;
   const pw = Math.ceil(w * dpr);
   const ph = Math.ceil(h * dpr);
   if (image.width !== pw || image.height !== ph) {
@@ -269,28 +282,24 @@ function render(cap: Cap, dpr: number) {
 
   const shown = (i: number) => (heights[i] < MIN_VISIBLE ? 0 : heights[i]);
   const floor = base + 0.5;
-  const drift = new Path2D();
-  drift.moveTo(PAD, base - shown(0));
+  ctx.beginPath();
+  ctx.moveTo(PAD, base - shown(0));
   for (let i = 1; i < last; i++) {
     const x = PAD + i * STEP;
-    drift.quadraticCurveTo(x, base - shown(i), x + STEP / 2, base - (shown(i) + shown(i + 1)) / 2);
+    ctx.quadraticCurveTo(x, base - shown(i), x + STEP / 2, base - (shown(i) + shown(i + 1)) / 2);
   }
-  drift.lineTo(PAD + last * STEP, base - shown(last));
-  for (let i = last; i >= 0; i--) drift.lineTo(PAD + i * STEP, base + Math.min(0.5, shown(i)));
-  drift.closePath();
+  ctx.lineTo(PAD + last * STEP, base - shown(last));
+  for (let i = last; i >= 0; i--) ctx.lineTo(PAD + i * STEP, base + Math.min(0.5, shown(i)));
+  ctx.closePath();
 
-  const shade = ctx.createLinearGradient(0, PAD, 0, floor);
-  shade.addColorStop(0, palette.highlight);
-  shade.addColorStop(0.55, palette.body);
-  shade.addColorStop(1, palette.shade);
-  ctx.fillStyle = shade;
+  ctx.fillStyle = linearGrad(ctx, 0, PAD, 0, floor, palette.highlight, palette.shade, 0.55, palette.body);
   ctx.shadowColor = palette.shadow;
   ctx.shadowBlur = 3;
   ctx.shadowOffsetY = 1;
-  ctx.fill(drift);
+  ctx.fill();
   ctx.shadowColor = "transparent";
 
-  if (cap.frost) drawIce(ctx, cap.frost, base, palette);
+  if (cap.frost) drawIce(ctx, cap.frost, cap.span, base, palette);
 
   if (palette.outline !== "transparent") {
     ctx.beginPath();
@@ -299,9 +308,7 @@ function render(cap: Cap, dpr: number) {
       ctx.moveTo(PAD + i * STEP, base - heights[i]);
       ctx.lineTo(PAD + (i + 1) * STEP, base - heights[i + 1]);
     }
-    ctx.strokeStyle = palette.outline;
-    ctx.lineWidth = 0.75;
-    ctx.stroke();
+    outlineStroke(ctx, palette, 0.75);
   }
 
   for (const icicle of cap.icicles) {
@@ -310,10 +317,7 @@ function render(cap: Cap, dpr: number) {
     if (grown <= 0) continue;
     const x = PAD + icicle.x;
     const length = Math.min(HANG - 1, icicle.length * grown);
-    const ice = ctx.createLinearGradient(0, base, 0, base + length);
-    ice.addColorStop(0, palette.highlight);
-    ice.addColorStop(1, palette.ice);
-    ctx.fillStyle = ice;
+    ctx.fillStyle = linearGrad(ctx, 0, base, 0, base + length, palette.highlight, palette.ice);
     ctx.beginPath();
     ctx.moveTo(x - icicle.width, floor - 0.5);
     ctx.quadraticCurveTo(x - icicle.width * 0.3, base + length * 0.6, x, base + length);
@@ -332,10 +336,6 @@ export function capImage(cap: Cap, dpr: number, tone: SnowTone) {
   return cap.image;
 }
 
-export function capBox(cap: Cap) {
-  return { x: -PAD, y: -cap.peak - PAD, width: cap.span + PAD * 2, height: cap.peak + PAD + cap.hang, pad: PAD };
-}
-
 export function drawCap(
   ctx: CanvasRenderingContext2D,
   cap: Cap,
@@ -344,7 +344,5 @@ export function drawCap(
   dpr: number,
   tone: SnowTone,
 ) {
-  const image = capImage(cap, dpr, tone);
-  const box = capBox(cap);
-  ctx.drawImage(image, left + box.x, base + box.y, box.width, box.height);
+  ctx.drawImage(capImage(cap, dpr, tone), left - PAD, base - cap.peak - PAD, cap.width, cap.height);
 }

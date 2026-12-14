@@ -1,4 +1,5 @@
 import { SNOW } from "./config";
+import { setListeners, type Listener } from "./dom";
 import type { Surface } from "./geometry";
 import type { Snowballs } from "./snowball-loader";
 
@@ -93,10 +94,16 @@ export function createPointer({ snowballs, surfaces, onMove }: PointerDeps) {
     pendingGrab = { x: event.clientX, y: event.clientY };
   };
 
+  const listeners: Listener[] = [
+    [window, "pointermove", onPointerMove as EventListener, { passive: true }],
+    [window, "pointerdown", onPointerDown as EventListener],
+    ...RELEASE_EVENTS.map((type): Listener => [window, type, release]),
+    [document.documentElement, "pointerleave", onPointerLeave],
+  ];
+
   return {
     state,
     setCursor,
-    release,
 
     decay(dt: number, now: number) {
       if (now - state.at <= 60) return;
@@ -112,17 +119,13 @@ export function createPointer({ snowballs, surfaces, onMove }: PointerDeps) {
     },
 
     listen(on: boolean) {
-      if (on) {
-        window.addEventListener("pointermove", onPointerMove, { passive: true });
-        window.addEventListener("pointerdown", onPointerDown);
-        for (const type of RELEASE_EVENTS) window.addEventListener(type, release);
-        document.documentElement.addEventListener("pointerleave", onPointerLeave);
-        return;
+      setListeners(listeners, on);
+      if (!on) {
+        release();
+        onPointerLeave();
+        state.moved = false;
+        setCursor("");
       }
-      window.removeEventListener("pointermove", onPointerMove);
-      window.removeEventListener("pointerdown", onPointerDown);
-      for (const type of RELEASE_EVENTS) window.removeEventListener(type, release);
-      document.documentElement.removeEventListener("pointerleave", onPointerLeave);
     },
   };
 }

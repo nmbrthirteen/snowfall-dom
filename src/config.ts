@@ -21,17 +21,16 @@ export const CAP_STEP = 2;
 
 type Range = [number, number];
 
-const range = (min: number, max: number): Range => [min, max];
-
 function defaults() {
   return {
+    snowman: true,
     flakesDesktop: 60,
     flakesMobile: 30,
-    radius: range(0.8, 2.8),
+    radius: [0.8, 2.8] as Range,
     bokeh: { depth: 0.9, scale: 1.7, alpha: 0.55 },
-    fallSpeed: range(12, 36),
-    swayAmplitude: range(5, 18),
-    opacity: range(0.25, 0.8),
+    fallSpeed: [12, 36] as Range,
+    swayAmplitude: [5, 18] as Range,
+    opacity: [0.25, 0.8] as Range,
     wind: { base: 4, gust: 10, period: 23 },
     color: "#fffbf8",
     tones: {
@@ -61,7 +60,7 @@ function defaults() {
     buildUp: { from: 0.35, seconds: 150 },
     minSurfaceWidth: 64,
     minSurfaceHeight: 24,
-    scrollParallax: range(0.12, 0.45),
+    scrollParallax: [0.12, 0.45] as Range,
     scrollEase: 6,
     remeasureMs: 300,
     settleChecks: 2,
@@ -71,8 +70,8 @@ function defaults() {
     cap: {
       minHeight: 4,
       maxHeight: 22,
-      initialFill: range(0.3, 0.55),
-      regrowLevel: range(0.5, 0.85),
+      initialFill: [0.3, 0.55] as Range,
+      regrowLevel: [0.5, 0.85] as Range,
       regrowSeconds: 15,
       spread: 5,
       growth: 0.6,
@@ -142,15 +141,17 @@ function defaults() {
       },
     },
     confetti: {
+      enabled: true,
       count: 70,
       colors: ["#e63946", "#f4a261", "#2a9d8f", "#457b9d", "#fffbf8", "#f2c94c"],
-      speed: range(260, 560),
-      size: range(5, 9),
+      speed: [260, 560] as Range,
+      size: [5, 9] as Range,
       gravity: 520,
       drag: 1.8,
-      life: range(1.8, 3),
+      life: [1.8, 3] as Range,
     },
     laughter: {
+      enabled: true,
       start: 1100,
       fit: 4200,
       chuckle: 1800,
@@ -199,7 +200,7 @@ function assignDeep(target: Record<string, unknown>, source: Record<string, unkn
   }
 }
 
-export function configure(overrides: Record<string, unknown> = {}) {
+export function configure(...overrides: Array<Record<string, unknown>>) {
   assignDeep(SNOW, defaults());
-  assignDeep(SNOW, overrides);
+  for (const layer of overrides) assignDeep(SNOW, layer);
 }

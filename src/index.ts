@@ -1,21 +1,24 @@
-import { configure, SNOW_CANDIDATE_SELECTOR, type DeepPartial, type SnowConfig } from "./config";
-import { startSnowfall, type Engine, type ScrollAdapter, type Ticker } from "./engine";
-import { assertSeason, isSnowSeason, type SnowSeason } from "./season";
-import { forgetSurfaces } from "./surfaces";
-import { createToggle, readStopped, type ToggleOptions } from "./toggle";
+import { configure, SNOW_CANDIDATE_SELECTOR, type DeepPartial, type SnowConfig } from "./config.js";
+import { mountLayer } from "./dom.js";
+import { startSnowfall, type Engine, type ScrollAdapter, type Ticker } from "./engine.js";
+import { assertSeason, isSnowSeason, type SnowSeason } from "./season.js";
+import { forgetSurfaces } from "./surfaces.js";
+import { createToggle, readStopped, type ToggleOptions } from "./toggle.js";
 
-export { DEFAULT_SEASON, isSnowSeason, parseSeason, type MonthDay, type SnowSeason } from "./season";
-export { SNOW_CANDIDATE_SELECTOR as DEFAULT_SELECTOR } from "./config";
-export type { DeepPartial, SnowConfig } from "./config";
-export type { ScrollAdapter, Ticker } from "./engine";
-export type { ToggleOptions, TogglePosition } from "./toggle";
+export { DEFAULT_SEASON, isSnowSeason, parseSeason, type MonthDay, type SnowSeason } from "./season.js";
+export { SNOW_CANDIDATE_SELECTOR as DEFAULT_SELECTOR } from "./config.js";
+export type { DeepPartial, SnowConfig } from "./config.js";
+export type { ScrollAdapter, Ticker } from "./engine.js";
+export type { ToggleOptions, TogglePosition } from "./toggle.js";
 
 export type SnowfallOptions = {
   zIndex?: number;
   flakes?: number | { desktop: number; mobile: number };
   color?: string;
+  speed?: number;
   interactive?: boolean;
   accumulate?: boolean;
+  snowman?: boolean | SnowmanOptions;
   selector?: string;
   season?: SnowSeason | false;
   respectReducedMotion?: boolean;
@@ -25,6 +28,24 @@ export type SnowfallOptions = {
   scroll?: ScrollAdapter;
   config?: DeepPartial<SnowConfig>;
   toggle?: boolean | ToggleOptions;
+};
+
+export type LaughOptions = {
+  words?: string[];
+  colors?: string[];
+  outline?: string;
+  font?: string;
+};
+
+export type ConfettiOptions = {
+  colors?: string[];
+  count?: number;
+};
+
+export type SnowmanOptions = {
+  laugh?: boolean | LaughOptions;
+  confetti?: boolean | ConfettiOptions;
+  colors?: Partial<SnowConfig["snowball"]["snowman"]>;
 };
 
 export type Snowfall = {
@@ -73,10 +94,7 @@ function assertCount(label: string, value: number) {
 }
 
 function overlayCanvas(zIndex: number): HTMLCanvasElement {
-  const canvas = document.createElement("canvas");
-  canvas.setAttribute("aria-hidden", "true");
-  canvas.setAttribute("data-snow-ignore", "");
-  Object.assign(canvas.style, {
+  return mountLayer("canvas", {
     position: "fixed",
     inset: "0",
     width: "100%",
@@ -84,19 +102,29 @@ function overlayCanvas(zIndex: number): HTMLCanvasElement {
     pointerEvents: "none",
     zIndex: String(zIndex),
   });
-  document.body.appendChild(canvas);
-  return canvas;
 }
 
+const layer = <T extends object>(value: boolean | T | undefined) =>
+  value === undefined ? {} : typeof value === "boolean" ? { enabled: value } : { enabled: true, ...value };
+
 function resolveConfig(options: SnowfallOptions): DeepPartial<SnowConfig> {
-  const { flakes, color } = options;
+  const { flakes, color, snowman, speed } = options;
   const counts =
     flakes === undefined
       ? {}
       : typeof flakes === "number"
         ? { flakesDesktop: flakes, flakesMobile: Math.round(flakes / 2) }
         : { flakesDesktop: flakes.desktop, flakesMobile: flakes.mobile };
-  return { ...options.config, ...counts, ...(color ? { color } : {}) };
+  const figure = typeof snowman === "object" ? snowman : {};
+  return {
+    ...counts,
+    ...(color ? { color } : {}),
+    ...(speed === undefined ? {} : { fallSpeed: [12 * speed, 36 * speed] }),
+    ...(snowman === undefined ? {} : { snowman: snowman !== false }),
+    laughter: layer(figure.laugh),
+    confetti: layer(figure.confetti),
+    snowball: { snowman: figure.colors ?? {} },
+  };
 }
 
 const inert: Snowfall = {
@@ -119,6 +147,7 @@ export function createSnowfall(options: SnowfallOptions = {}): Snowfall {
     assertCount("flakes.mobile", options.flakes.mobile);
   }
   if (options.startDelay !== undefined) assertCount("startDelay", options.startDelay);
+  if (options.speed !== undefined) assertCount("speed", options.speed);
   if (options.season) assertSeason(options.season);
 
   current?.destroy();
@@ -145,7 +174,7 @@ export function createSnowfall(options: SnowfallOptions = {}): Snowfall {
 
   const start = () => {
     canvas ??= overlayCanvas(zIndex);
-    configure(resolveConfig(options));
+    configure(options.config ?? {}, resolveConfig(options));
     engine = startSnowfall(canvas, {
       ticker: options.ticker ?? frameTicker(),
       scroll: options.scroll ?? windowScroll,

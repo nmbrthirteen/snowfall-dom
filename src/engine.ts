@@ -1,8 +1,8 @@
 import { addSnow, capHeightAt, drawCap } from "./caps";
 import { SNOW } from "./config";
 import { createDot, createFlakes } from "./flakes";
-import { capX, holdsSnow, isAlongShown, localX, toLocal, toWorld, type Surface } from "./geometry";
-import { lerp } from "./math";
+import { capX, edgeY, holdsSnow, isAlongShown, localX, toLocal, toWorld, type Surface } from "./geometry";
+import { clamp, lerp } from "./math";
 import { createPointer, type PointerState } from "./pointer";
 import { createPuffs, type Puffs } from "./puffs";
 import { createSnowballLoader } from "./snowball-loader";
@@ -66,12 +66,11 @@ function crumble(s: Surface, puffs: Puffs) {
 }
 
 function sprinkleOnto(s: Surface, puffs: Puffs) {
-  const limit = Math.min(puffs.room(), 24);
   let sprinkled = 0;
-  for (let along = 6; along < s.cap.span && sprinkled < limit; along += 18) {
+  for (let along = 6; along < s.cap.span && sprinkled < 24; along += 18) {
     if (!isAlongShown(s, along)) continue;
     const [x, y] = toWorld(s, localX(s, along), -s.halfH - 14 - Math.random() * 18);
-    puffs.sprinkle(x, y);
+    if (!puffs.sprinkle(x, y)) break;
     sprinkled++;
   }
 }
@@ -88,7 +87,7 @@ function brush(pointer: PointerState, surfaces: Map<Element, Surface>, puffs: Pu
     const [lx, ly] = toLocal(s, pointer.x, pointer.y);
     const along = capX(s, lx);
     if (along < -radius || along > s.cap.span + radius) continue;
-    const top = -s.halfH - capHeightAt(s.cap, along);
+    const top = edgeY(s, along);
     if (ly < top - radius || ly > -s.halfH + radius * 0.5) continue;
     const removed = addSnow(s.cap, along, -amount, radius * 0.7);
     const [x, y] = toWorld(s, lx, top);
@@ -104,7 +103,7 @@ function settleOn(surfaces: Map<Element, Surface>, x: number, prevY: number, y: 
     const [lx, ly] = toLocal(s, x, y);
     const along = capX(s, lx);
     if (along <= 0 || along >= s.cap.span || !isAlongShown(s, along)) continue;
-    const edge = -s.halfH - capHeightAt(s.cap, along);
+    const edge = edgeY(s, along);
     const [, prevLy] = toLocal(s, x, prevY, s.prevCx, s.prevCy);
     if (prevLy < edge && ly >= edge) {
       addSnow(s.cap, along, amount);
@@ -234,7 +233,7 @@ export function startSnowfall(canvas: HTMLCanvasElement, options: EngineOptions)
       else buildUp(el, s, dt);
       const fadeIn = tracker.settled.has(el) ? SNOW.cap.fadeBack : SNOW.cap.fadeIn;
       const rate = dt / (hide ? SNOW.cap.fadeOut : fadeIn);
-      s.alpha = hide ? Math.max(0, s.alpha - rate) : Math.min(1, s.alpha + rate);
+      s.alpha = clamp(s.alpha + (hide ? -rate : rate), 0, 1);
       if (s.alpha === 1) tracker.settled.add(el);
       if (s.leaving && s.alpha === 0) {
         surfaces.delete(el);
@@ -249,7 +248,7 @@ export function startSnowfall(canvas: HTMLCanvasElement, options: EngineOptions)
     if (!snowballs.get().holding() || !active) return;
     const { zone, speed } = SNOW.snowball.edgeScroll;
     const reach = y < zone ? y - zone : y > height - zone ? y - (height - zone) : 0;
-    if (reach !== 0) pageScroll.by(Math.max(-1, Math.min(1, reach / zone)) * speed * dt);
+    if (reach !== 0) pageScroll.by(clamp(reach / zone, -1, 1) * speed * dt);
   };
 
   const tick = () => {
@@ -285,7 +284,7 @@ export function startSnowfall(canvas: HTMLCanvasElement, options: EngineOptions)
     if (pointer.state.active && pointer.state.travel >= 1 && !snowballs.get().holding()) {
       brush(pointer.state, surfaces, puffs);
     }
-    snowballs.get().update(dt, surfaces, pointer.state, scrollDelta, { width, height }, puffs.burst);
+    snowballs.get().update(dt, now, surfaces, pointer.state, scrollDelta, { width, height }, puffs.burst);
     edgeScroll(dt);
     pointer.refreshCursor();
 
@@ -305,7 +304,7 @@ export function startSnowfall(canvas: HTMLCanvasElement, options: EngineOptions)
   const pause = () => {
     if (!running) return;
     running = false;
-    pointer.release();
+    if (interactive) pointer.listen(false);
     ticker.remove(tick);
     ctx.clearRect(0, 0, width, height);
     sprites?.setHidden(true);
@@ -318,13 +317,13 @@ export function startSnowfall(canvas: HTMLCanvasElement, options: EngineOptions)
     lastScroll = pageScroll.get();
     lastMeasure = 0;
     sprites?.setHidden(false);
+    if (interactive) pointer.listen(true);
     ticker.add(tick);
   };
 
   resize();
   if (accumulate) tracker.start();
   window.addEventListener("resize", resize);
-  if (interactive) pointer.listen(true);
   resume();
 
   return {
@@ -341,9 +340,7 @@ export function startSnowfall(canvas: HTMLCanvasElement, options: EngineOptions)
       pause();
       sprites?.dispose();
       tracker.dispose();
-      pointer.setCursor("");
       window.removeEventListener("resize", resize);
-      if (interactive) pointer.listen(false);
     },
   };
 }

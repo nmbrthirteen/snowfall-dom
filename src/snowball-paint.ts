@@ -4,6 +4,10 @@ import { backOut, clamp } from "./math";
 import { OUTLINE_SAMPLES, type Ball } from "./snowball-model";
 
 const CFG = SNOW.snowball;
+const AXES = [
+  [0, 1],
+  [1, 0],
+] as const;
 
 export function drawBall(ctx: CanvasRenderingContext2D, ball: Ball, now: number) {
   const laugh = ball.role > 0 ? laughAt(now - ball.builtAt) : 0;
@@ -20,20 +24,51 @@ export function drawBall(ctx: CanvasRenderingContext2D, ball: Ball, now: number)
   paintStretched(ctx, ball, now, 0);
 }
 
+function pivot(ctx: CanvasRenderingContext2D, x: number, y: number, transform: () => void, paint: () => void) {
+  ctx.save();
+  ctx.translate(x, y);
+  transform();
+  ctx.translate(-x, -y);
+  paint();
+  ctx.restore();
+}
+
+function radialWash(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  r0: number,
+  r1: number,
+  c0: string,
+  c1: string,
+  bx = x - r1,
+  by = y - r1,
+  size = r1 * 2,
+) {
+  const g = ctx.createRadialGradient(x, y, r0, x, y, r1);
+  g.addColorStop(0, c0);
+  g.addColorStop(1, c1);
+  ctx.fillStyle = g;
+  ctx.fillRect(bx, by, size, size);
+}
+
 function paintStretched(ctx: CanvasRenderingContext2D, ball: Ball, now: number, laugh: number) {
   if (ball.stretch < 0.005) {
     paintBall(ctx, ball, now, laugh);
     return;
   }
   const { x, y, heading, stretch } = ball;
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(heading);
-  ctx.scale(1 + stretch, 1 - stretch * 0.6);
-  ctx.rotate(-heading);
-  ctx.translate(-x, -y);
-  paintBall(ctx, ball, now, laugh);
-  ctx.restore();
+  pivot(
+    ctx,
+    x,
+    y,
+    () => {
+      ctx.rotate(heading);
+      ctx.scale(1 + stretch, 1 - stretch * 0.6);
+      ctx.rotate(-heading);
+    },
+    () => paintBall(ctx, ball, now, laugh),
+  );
 }
 
 function paintBall(ctx: CanvasRenderingContext2D, ball: Ball, now: number, laugh: number) {
@@ -45,16 +80,11 @@ function paintBall(ctx: CanvasRenderingContext2D, ball: Ball, now: number, laugh
 
   const resting = ball.mode === "rolling" || ball.mode === "parked" || ball.mode === "stacked";
   if (resting && lift < 0.98) {
-    const shadow = ctx.createRadialGradient(x, y + r * 0.95, 0, x, y + r * 0.95, r * 0.85);
-    shadow.addColorStop(0, CFG.contactShadow);
-    shadow.addColorStop(1, "rgba(30, 45, 70, 0)");
-    ctx.globalAlpha = 1 - lift;
-    ctx.fillStyle = shadow;
     ctx.save();
     ctx.translate(x, y + r * 0.95);
     ctx.scale(1, 0.2);
-    ctx.translate(-x, -(y + r * 0.95));
-    ctx.fillRect(x - r, y + r * 0.95 - r, r * 2, r * 2);
+    ctx.globalAlpha = 1 - lift;
+    radialWash(ctx, 0, 0, 0, r * 0.85, CFG.contactShadow, "rgba(30, 45, 70, 0)", -r, -r, r * 2);
     ctx.restore();
     ctx.globalAlpha = 1;
   }
@@ -82,32 +112,17 @@ function paintBall(ctx: CanvasRenderingContext2D, ball: Ball, now: number, laugh
   }
   ctx.fill(shape);
   ctx.shadowColor = "transparent";
-  ctx.shadowBlur = 0;
-  ctx.shadowOffsetY = 0;
 
   ctx.save();
   ctx.clip(shape);
   if (r > 6) {
     for (const patch of look.patches) {
       const [px, py] = at(patch.a, patch.d);
-      const pr = r * patch.s;
-      const mottle = ctx.createRadialGradient(px, py, 0, px, py, pr);
-      mottle.addColorStop(0, CFG.mottle);
-      mottle.addColorStop(1, "rgba(150, 170, 195, 0)");
-      ctx.fillStyle = mottle;
-      ctx.fillRect(px - pr, py - pr, pr * 2, pr * 2);
+      radialWash(ctx, px, py, 0, r * patch.s, CFG.mottle, "rgba(150, 170, 195, 0)");
     }
   }
-  const bounce = ctx.createRadialGradient(x + r * 0.35, y + r * 1.1, r * 0.2, x + r * 0.35, y + r * 1.1, r * 0.75);
-  bounce.addColorStop(0, CFG.bounce);
-  bounce.addColorStop(1, "rgba(235, 243, 252, 0)");
-  ctx.fillStyle = bounce;
-  ctx.fillRect(x - r, y - r, r * 2, r * 2);
-  const sheen = ctx.createRadialGradient(x - r * 0.35, y - r * 0.4, 0, x - r * 0.35, y - r * 0.4, r * 0.55);
-  sheen.addColorStop(0, CFG.sheen);
-  sheen.addColorStop(1, "rgba(255, 255, 255, 0)");
-  ctx.fillStyle = sheen;
-  ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  radialWash(ctx, x + r * 0.35, y + r * 1.1, r * 0.2, r * 0.75, CFG.bounce, "rgba(235, 243, 252, 0)", x - r, y - r, r * 2);
+  radialWash(ctx, x - r * 0.35, y - r * 0.4, 0, r * 0.55, CFG.sheen, "rgba(255, 255, 255, 0)", x - r, y - r, r * 2);
   ctx.restore();
 
   if (r > 5) {
@@ -122,16 +137,17 @@ function paintBall(ctx: CanvasRenderingContext2D, ball: Ball, now: number, laugh
       ctx.globalAlpha = (glint - 0.6) * 2.5 * Math.min(1, lit / (r * 0.4));
       const size = Math.max(0.6, r * 0.035);
       ctx.beginPath();
-      ctx.moveTo(sx, sy - size * 2);
-      ctx.lineTo(sx + size * 0.4, sy);
-      ctx.lineTo(sx, sy + size * 2);
-      ctx.lineTo(sx - size * 0.4, sy);
-      ctx.closePath();
-      ctx.moveTo(sx - size * 2, sy);
-      ctx.lineTo(sx, sy + size * 0.4);
-      ctx.lineTo(sx + size * 2, sy);
-      ctx.lineTo(sx, sy - size * 0.4);
-      ctx.closePath();
+      for (const [ax, ay] of AXES) {
+        const lx = ax * size * 2;
+        const ly = ay * size * 2;
+        const wx = ay * size * 0.4;
+        const wy = ax * size * 0.4;
+        ctx.moveTo(sx - lx, sy - ly);
+        ctx.lineTo(sx + wx, sy + wy);
+        ctx.lineTo(sx + lx, sy + ly);
+        ctx.lineTo(sx - wx, sy - wy);
+        ctx.closePath();
+      }
       ctx.fill();
     }
     ctx.globalAlpha = 1;
@@ -143,15 +159,10 @@ function paintBall(ctx: CanvasRenderingContext2D, ball: Ball, now: number, laugh
 
   const elapsed = now - ball.builtAt;
   if (role === 2 || role === 3) {
-    ctx.save();
-    if (ball.flipped) {
-      ctx.translate(x, y);
-      ctx.rotate(Math.PI);
-      ctx.translate(-x, -y);
-    }
-    if (role === 2) drawTorso(ctx, x, y, r, elapsed, laugh * Math.sin(now / 70));
-    else drawHead(ctx, x, y, r, elapsed, laugh, haBeat(now));
-    ctx.restore();
+    const paint = () =>
+      role === 2 ? drawTorso(ctx, x, y, r, elapsed, laugh * Math.sin(now / 70)) : drawHead(ctx, x, y, r, elapsed, laugh, haBeat(now));
+    if (ball.flipped) pivot(ctx, x, y, () => ctx.rotate(Math.PI), paint);
+    else paint();
   }
 }
 
@@ -164,12 +175,7 @@ function pop(elapsed: number, delay: number) {
 
 function grown(ctx: CanvasRenderingContext2D, k: number, px: number, py: number, paint: () => void) {
   if (k <= 0) return;
-  ctx.save();
-  ctx.translate(px, py);
-  ctx.scale(k, k);
-  ctx.translate(-px, -py);
-  paint();
-  ctx.restore();
+  pivot(ctx, px, py, () => ctx.scale(k, k), paint);
 }
 
 function disc(ctx: CanvasRenderingContext2D, x: number, y: number, r: number) {
@@ -340,11 +346,12 @@ function drawLaughingMouth(ctx: CanvasRenderingContext2D, x: number, y: number, 
 function drawHat(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, elapsed: number) {
   const hat = pop(elapsed, 720);
   if (hat <= 0) return;
-  const brimY = y - r * 0.8 - (1 - Math.min(1, hat)) * r * 0.9;
+  const shown = Math.min(1, hat);
+  const brimY = y - r * 0.8 - (1 - shown) * r * 0.9;
   ctx.save();
   ctx.translate(x, brimY);
   ctx.rotate(-0.12);
-  ctx.globalAlpha = Math.min(1, hat);
+  ctx.globalAlpha = shown;
   ctx.fillStyle = SNOWMAN.hat;
   ctx.beginPath();
   ctx.roundRect(-r * 0.5, -r * 0.9, r, r * 0.9, r * 0.06);

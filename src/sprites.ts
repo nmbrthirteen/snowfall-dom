@@ -1,4 +1,5 @@
-import { capBox, capImage } from "./caps";
+import { CAP_PAD, capImage } from "./caps";
+import { mountLayer } from "./dom";
 import type { Surface } from "./geometry";
 
 type Sprite = {
@@ -13,10 +14,7 @@ type Sprite = {
 };
 
 export function createCapSprites(zIndex: number) {
-  const layer = document.createElement("div");
-  layer.setAttribute("aria-hidden", "true");
-  layer.setAttribute("data-snow-ignore", "");
-  Object.assign(layer.style, {
+  const layer = mountLayer("div", {
     position: "absolute",
     left: "0",
     top: "0",
@@ -25,7 +23,6 @@ export function createCapSprites(zIndex: number) {
     pointerEvents: "none",
     zIndex: String(zIndex),
   });
-  document.body.appendChild(layer);
   const sprites = new Map<Element, Sprite>();
   let originX = 0;
   let originY = 0;
@@ -51,19 +48,23 @@ export function createCapSprites(zIndex: number) {
     sync(s: Surface, dpr: number) {
       const canvas = capImage(s.cap, dpr, s.tone);
       const sprite = adopt(s.el, canvas);
-      const box = capBox(s.cap);
+      const { width, height, peak } = s.cap;
       const style = canvas.style;
 
-      const size = `${box.width}x${box.height}`;
+      const size = `${width}x${height}`;
       if (size !== sprite.size) {
         sprite.size = size;
         sprite.x = NaN;
-        style.width = `${box.width}px`;
-        style.height = `${box.height}px`;
+        style.width = `${width}px`;
+        style.height = `${height}px`;
       }
       const clip = s.spans
         ? `path("${s.spans
-            .map(([from, to]) => `M${(box.pad + from).toFixed(1)} 0H${(box.pad + to).toFixed(1)}V${box.height}H${(box.pad + from).toFixed(1)}Z`)
+            .map(([from, to]) => {
+              const l = (CAP_PAD + from).toFixed(1);
+              const r = (CAP_PAD + to).toFixed(1);
+              return `M${l} 0H${r}V${height}H${l}Z`;
+            })
             .join("")}")`
         : "none";
       if (clip !== sprite.clip) {
@@ -78,14 +79,13 @@ export function createCapSprites(zIndex: number) {
         Math.abs(y - sprite.y) <= 0.5 &&
         Math.abs(s.angle - sprite.angle) <= 0.002 &&
         Math.abs(s.scale - sprite.scale) <= 0.002;
-      const moved = !still;
-      if (moved) {
+      if (!still) {
         sprite.x = x;
         sprite.y = y;
         sprite.angle = s.angle;
         sprite.scale = s.scale;
-        const ox = -s.halfW + s.inset + box.x;
-        const oy = -s.halfH + box.y;
+        const ox = -s.halfW + s.inset - CAP_PAD;
+        const oy = -s.halfH - peak - CAP_PAD;
         style.transform =
           `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) rotate(${s.angle.toFixed(4)}rad) ` +
           `scale(${s.scale.toFixed(4)}) translate(${ox.toFixed(1)}px, ${oy.toFixed(1)}px)`;

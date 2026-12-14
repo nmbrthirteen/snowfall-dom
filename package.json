@@ -32,7 +32,10 @@
       "types": "./dist/react.d.ts",
       "import": "./dist/react.js"
     },
-    "./global": "./dist/cdn/snowfall.js",
+    "./global": {
+      "types": "./dist/auto.d.ts",
+      "default": "./dist/cdn/snowfall.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [
@@ -43,13 +46,13 @@
   "scripts": {
     "build": "rm -rf dist && bun run build:npm && bun run build:cdn && bun run build:types",
     "build:npm": "esbuild src/index.ts src/react.tsx --bundle --format=esm --splitting --target=es2020 --minify --log-level=warning --external:react --outdir=dist",
-    "build:cdn": "esbuild src/auto.ts --bundle --format=esm --splitting --target=es2020 --minify --log-level=warning --outdir=dist/cdn --entry-names=snowfall",
+    "build:cdn": "bun scripts/build-cdn.ts",
     "build:types": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json",
     "test": "bun test",
+    "test:types": "tsc --noEmit --strict --noUncheckedSideEffectImports --target es2020 --module nodenext --types react --jsx react-jsx test-d/consumer.tsx",
     "size": "bun scripts/size.ts",
-    "check": "bun run typecheck && bun test && bun run build && bun run size",
-    "demo": "bun demo/index.html"
+    "check": "bun run typecheck && bun test && bun run build && bun run size && bun run test:types"
   },
   "peerDependencies": {
     "react": "19.2.3"
@@ -63,6 +66,7 @@
     "@types/bun": "1.3.14",
     "@types/react": "19.2.7",
     "esbuild": "0.25.0",
+    "terser": "5.51.2",
     "typescript": "5.9.3"
   }
 }

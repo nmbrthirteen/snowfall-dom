@@ -1,7 +1,7 @@
 import { addSnow, capHeightAt, isIce } from "./caps";
 import { CAP_STEP, SNOW } from "./config";
 import { createConfetti } from "./confetti";
-import { capX, holdsSnow, localX, toLocal, toWorld, type Surface } from "./geometry";
+import { capSnow, capX, edgeY, holdsSnow, localX, toLocal, toWorld, type Surface } from "./geometry";
 import { createLaughter, laughAt } from "./laughter";
 import { clamp } from "./math";
 import { drawBall } from "./snowball-paint";
@@ -47,15 +47,14 @@ function snowAt(x: number, y: number, surfaces: Map<Element, Surface>) {
   return null;
 }
 
-type Contact = { nx: number; ny: number; depth: number; onTop: boolean; along: number };
+type Contact = { nx: number; ny: number; depth: number; onTop: boolean; along: number; inSpan: boolean };
 
 function contact(ball: Ball, s: Surface): Contact | null {
   const rl = ball.r / s.scale;
   const [lx, ly] = toLocal(s, ball.x, ball.y);
   if (Math.abs(lx) > s.halfW + rl || Math.abs(ly) > s.halfH + rl + SNOW.cap.maxHeight) return null;
   const along = capX(s, lx);
-  const snow = along >= 0 && along <= s.cap.span ? capHeightAt(s.cap, along) : 0;
-  const top = -s.halfH - snow;
+  const top = edgeY(s, along);
   const px = clamp(lx, -s.halfW, s.halfW);
   const py = clamp(ly, top, s.halfH);
   let nx = lx - px;
@@ -84,12 +83,12 @@ function contact(ball: Ball, s: Surface): Contact | null {
     depth: depth * s.scale,
     onTop: ny < -0.7,
     along: clamp(along, 0, s.cap.span),
+    inSpan: along >= 0 && along <= s.cap.span,
   };
 }
 
 const pushedAt = new WeakMap<Element, number>();
-function shove(el: Element, dx: number, dy: number) {
-  const now = performance.now();
+function shove(el: Element, dx: number, dy: number, now: number) {
   if ((pushedAt.get(el) ?? 0) > now - 250) return;
   pushedAt.set(el, now);
   el.animate(
@@ -98,14 +97,30 @@ function shove(el: Element, dx: number, dy: number) {
   );
 }
 
+function spring(
+  ball: Ball,
+  key: "lift" | "stretch" | "x" | "y",
+  velKey: "liftV" | "stretchV" | "vx" | "vy",
+  target: number,
+  k: number,
+  c: number,
+  dt: number,
+) {
+  const v = (ball[velKey] += (k * (target - ball[key]) - c * ball[velKey]) * dt);
+  ball[key] += v * dt;
+}
+
+const alongSpeed = (vx: number, vy: number, s: Surface) => (vx * s.cos + vy * s.sin) / s.scale;
+
 export function createSnowballs() {
   let balls: Ball[] = [];
   let held: Ball | null = null;
+  let emit: Burst = () => {};
   const confetti = createConfetti();
   const laughter = createLaughter();
 
   const seat = (ball: Ball, s: Surface) => {
-    const ly = -s.halfH - capHeightAt(s.cap, ball.along) - ball.r / s.scale;
+    const ly = edgeY(s, ball.along) - ball.r / s.scale;
     [ball.x, ball.y] = toWorld(s, localX(s, ball.along), ly);
   };
 
@@ -142,7 +157,7 @@ export function createSnowballs() {
   const shift = (ball: Ball, dx: number, dy: number, surfaces: Map<Element, Surface>) => {
     const s = ball.mode === "rolling" && ball.el ? surfaces.get(ball.el) : undefined;
     if (s) {
-      const along = ball.along + (dx * s.cos + dy * s.sin) / s.scale;
+      const along = ball.along + alongSpeed(dx, dy, s);
       if (along >= 0 && along <= s.cap.span) {
         ball.along = along;
         seat(ball, s);
@@ -155,8 +170,8 @@ export function createSnowballs() {
     ball.y += dy;
   };
 
-  const aboutToStack = (top: Ball, below: Ball, dx: number, dy: number) =>
-    top.mode === "carried" && dy > 0 && Math.abs(dx) < below.r * 0.7 && isPlanted(below) && !hasRider(below);
+  const canStackOn = (top: Ball, below: Ball) =>
+    below !== held && top.y < below.y && Math.abs(top.x - below.x) < below.r * 0.7 && isPlanted(below) && !hasRider(below);
 
   const separate = (surfaces: Map<Element, Surface>) => {
     const weight = (ball: Ball) => (ball.mode === "carried" || ball.mode === "stacked" ? 0 : 1 / (ball.r * ball.r));
@@ -171,7 +186,7 @@ export function createSnowballs() {
           const d = Math.hypot(dx, dy);
           const overlap = a.r + b.r - d;
           if (overlap <= 0.1) continue;
-          if (aboutToStack(a, b, dx, dy) || aboutToStack(b, a, -dx, -dy)) continue;
+          if ((a.mode === "carried" && canStackOn(a, b)) || (b.mode === "carried" && canStackOn(b, a))) continue;
           let wa = weight(a);
           let wb = weight(b);
           if (wa + wb === 0) {
@@ -215,7 +230,7 @@ export function createSnowballs() {
   const push = (ball: Ball, jx: number, jy: number, surfaces: Map<Element, Surface>) => {
     if (ball.mode === "rolling") {
       const s = ball.el ? surfaces.get(ball.el) : undefined;
-      if (s) ball.v += (jx * s.cos + jy * s.sin) / s.scale;
+      if (s) ball.v += alongSpeed(jx, jy, s);
       return;
     }
     if (ball.mode === "parked") free(ball, ball.vx, ball.vy);
@@ -223,7 +238,7 @@ export function createSnowballs() {
     ball.vy += jy;
   };
 
-  const collide = (ball: Ball, other: Ball, surfaces: Map<Element, Surface>, burst: Burst) => {
+  const collide = (ball: Ball, other: Ball, surfaces: Map<Element, Surface>) => {
     const dx = ball.x - other.x;
     const dy = ball.y - other.y;
     const d = Math.hypot(dx, dy);
@@ -249,50 +264,48 @@ export function createSnowballs() {
     land(ball, closing * share, nx, ny);
     const cx = other.x + nx * other.r;
     const cy = other.y + ny * other.r;
-    crack(ball, closing, cx, cy, 0, burst);
-    if (other !== held) crack(other, closing, cx, cy, 0, burst);
+    crack(ball, closing, cx, cy, 0);
+    if (other !== held) crack(other, closing, cx, cy, 0);
   };
 
-  const bounceOffBalls = (ball: Ball, surfaces: Map<Element, Surface>, burst: Burst) => {
+  const bounceOffBalls = (ball: Ball, surfaces: Map<Element, Surface>) => {
     for (const other of balls) {
       if (other === ball || other.base === ball || other.r <= 0 || ball.r <= 0) continue;
-      const dx = ball.x - other.x;
-      const dy = ball.y - other.y;
-      if (Math.hypot(dx, dy) >= ball.r + other.r) continue;
-      if (other !== held && dy < 0 && Math.abs(dx) < other.r * 0.7 && isPlanted(other) && !hasRider(other)) {
+      if (Math.hypot(ball.x - other.x, ball.y - other.y) >= ball.r + other.r) continue;
+      if (canStackOn(ball, other)) {
         stackOn(ball, other);
         return;
       }
-      collide(ball, other, surfaces, burst);
+      collide(ball, other, surfaces);
     }
   };
 
   const strength = (ball: Ball) => CFG.splatSpeed * clamp(Math.sqrt(CFG.sturdyRadius / Math.max(1, ball.r)), 0.6, 1.6);
 
-  const splat = (ball: Ball, x: number, y: number, kick: number, burst: Burst) => {
+  const splat = (ball: Ball, x: number, y: number, kick: number) => {
     const count = Math.min(CFG.splatPuffs, Math.round(ball.r * 3));
-    burst(x, y, count, kick, clamp(ball.r / 8, 1, 2.5));
+    emit(x, y, count, kick, clamp(ball.r / 8, 1, 2.5));
     ball.r = 0;
     return "splat" as const;
   };
 
-  const crack = (ball: Ball, impact: number, x: number, y: number, kick: number, burst: Burst) => {
+  const crack = (ball: Ball, impact: number, x: number, y: number, kick: number) => {
     const limit = strength(ball);
     if (impact <= limit) return null;
-    if (impact > limit * CFG.shatter) return splat(ball, x, y, kick, burst);
+    if (impact > limit * CFG.shatter) return splat(ball, x, y, kick);
     const lost = clamp(0.15 + (0.35 * (impact - limit)) / (limit * (CFG.shatter - 1)), 0.15, 0.5);
-    burst(x, y, Math.round(ball.r * 3 * lost), kick, clamp(ball.r / 10, 1, 2));
+    emit(x, y, Math.round(ball.r * 3 * lost), kick, clamp(ball.r / 10, 1, 2));
     ball.r *= Math.sqrt(1 - lost);
     return "chip" as const;
   };
 
-  const strike = (ball: Ball, nx: number, ny: number, x: number, y: number, burst: Burst) => {
+  const strike = (ball: Ball, nx: number, ny: number, x: number, y: number) => {
     const vn = ball.vx * nx + ball.vy * ny;
     if (vn >= 0) return null;
     const impact = -vn;
     const tx = ball.vx - vn * nx;
     const ty = ball.vy - vn * ny;
-    const broken = crack(ball, impact, x, y, tx * 0.12, burst);
+    const broken = crack(ball, impact, x, y, tx * 0.12);
     if (broken === "splat") return broken;
     const e = CFG.restitution * (1 - 0.5 * Math.min(1, impact / strength(ball)));
     const slide = Math.hypot(tx, ty);
@@ -303,18 +316,14 @@ export function createSnowballs() {
     return broken ?? ("bounce" as const);
   };
 
-  const hitSurfaces = (ball: Ball, surfaces: Map<Element, Surface>, burst: Burst, prevX: number, prevY: number) => {
+  const hitSurfaces = (ball: Ball, surfaces: Map<Element, Surface>, prevX: number, prevY: number, now: number) => {
     for (const s of surfaces.values()) {
-      if (s.leaving || !s.flat || s.alpha < 0.5) continue;
+      if (!holdsSnow(s)) continue;
       const hit = contact(ball, s);
-      if (!hit || !hit.onTop) continue;
-      const centerAlong = capX(s, toLocal(s, ball.x, ball.y)[0]);
-      if (centerAlong < 0 || centerAlong > s.cap.span) continue;
+      if (!hit || !hit.onTop || !hit.inSpan) continue;
       const rl = ball.r / s.scale;
       const [plx, ply] = toLocal(s, prevX, prevY, s.prevCx, s.prevCy);
-      const along = capX(s, plx);
-      const snow = along >= 0 && along <= s.cap.span ? capHeightAt(s.cap, along) : 0;
-      if (ply + rl > -s.halfH - snow + LEDGE_SLOP) continue;
+      if (ply + rl > edgeY(s, capX(s, plx)) + LEDGE_SLOP) continue;
       ball.x += hit.nx * hit.depth;
       ball.y += hit.ny * hit.depth;
       const vn = ball.vx * hit.nx + ball.vy * hit.ny;
@@ -323,15 +332,15 @@ export function createSnowballs() {
       const momentum = impact * (ball.r / CFG.sturdyRadius) ** 2;
       if (momentum > CFG.shoveSpeed) {
         const kick = Math.min(CFG.maxShove, momentum / 90);
-        shove(s.el, -hit.nx * kick, -hit.ny * kick);
+        shove(s.el, -hit.nx * kick, -hit.ny * kick, now);
       }
       if (impact > CFG.shoveSpeed) {
         const knocked = Math.min(capHeightAt(s.cap, hit.along), impact / 120);
         const removed = addSnow(s.cap, hit.along, -knocked, Math.max(3, ball.r / s.scale));
-        burst(ball.x, ball.y + ball.r, Math.round(removed));
+        emit(ball.x, ball.y + ball.r, Math.round(removed));
       }
       const before = ball.r;
-      const result = strike(ball, hit.nx, hit.ny, ball.x - hit.nx * ball.r, ball.y - hit.ny * ball.r, burst);
+      const result = strike(ball, hit.nx, hit.ny, ball.x - hit.nx * ball.r, ball.y - hit.ny * ball.r);
       if (result === "splat" || result === "chip") {
         const lost = result === "splat" ? before : before - ball.r;
         addSnow(s.cap, hit.along, (lost * 0.7) / s.scale, before / s.scale);
@@ -341,29 +350,30 @@ export function createSnowballs() {
         ball.mode = "rolling";
         ball.el = s.el;
         ball.along = hit.along;
-        ball.v = (ball.vx * s.cos + ball.vy * s.sin) / s.scale;
+        ball.v = alongSpeed(ball.vx, ball.vy, s);
         seat(ball, s);
         return;
       }
     }
   };
 
-  const hitEdges = (ball: Ball, { width, height }: Bounds, dt: number, burst: Burst) => {
+  const hitEdges = (ball: Ball, { width, height }: Bounds, dt: number) => {
+    const splatted = (nx: number, ny: number, x: number, y: number) => strike(ball, nx, ny, x, y) === "splat";
     if (ball.x - ball.r < 0) {
       ball.x = Math.min(ball.r, width / 2);
-      if (strike(ball, 1, 0, 0, ball.y, burst) === "splat") return "splat";
+      if (splatted(1, 0, 0, ball.y)) return "splat";
     } else if (ball.x + ball.r > width) {
       ball.x = Math.max(width - ball.r, width / 2);
-      if (strike(ball, -1, 0, width, ball.y, burst) === "splat") return "splat";
+      if (splatted(-1, 0, width, ball.y)) return "splat";
     }
     if (ball.y - ball.r < 0 && ball.vy < 0) {
       ball.y = ball.r;
-      if (strike(ball, 0, 1, ball.x, 0, burst) === "splat") return "splat";
+      if (splatted(0, 1, ball.x, 0)) return "splat";
     }
     if (ball.y + ball.r >= height) {
       ball.y = height - ball.r;
       if (ball.vy > 60) {
-        if (strike(ball, 0, -1, ball.x, height, burst) === "splat") return "splat";
+        if (splatted(0, -1, ball.x, height)) return "splat";
       } else {
         ball.vy = 0;
       }
@@ -374,12 +384,13 @@ export function createSnowballs() {
     return null;
   };
 
-  const findSnowmen = (burst: Burst) => {
+  const findSnowmen = (now: number) => {
     const before = new Map(balls.map((b) => [b, `${b.role}${b.flipped}`]));
     for (const b of balls) {
       b.role = 0;
       b.flipped = false;
     }
+    if (!SNOW.snowman) return;
     for (const head of balls) {
       const body = head.base;
       const foot = body?.base;
@@ -388,15 +399,14 @@ export function createSnowballs() {
       foot.role = flipped ? 3 : 1;
       body.role = 2;
       head.role = flipped ? 1 : 3;
-      const now = performance.now();
       for (const part of [foot, body, head]) {
         part.flipped = flipped;
         if (before.get(part) !== `${part.role}${part.flipped}`) part.builtAt = now;
       }
       if (!head.crowned) {
         head.crowned = true;
-        burst(head.x, head.y - head.r, 40);
-        confetti.pop(head.x, head.y - head.r);
+        emit(head.x, head.y - head.r, 40);
+        if (SNOW.confetti.enabled) confetti.pop(head.x, head.y - head.r);
       }
     }
   };
@@ -479,20 +489,19 @@ export function createSnowballs() {
 
     update(
       dt: number,
+      now: number,
       surfaces: Map<Element, Surface>,
       pointer: Pointer,
       scrollDelta: number,
       bounds: Bounds,
       burst: Burst,
     ) {
+      emit = burst;
       radiusLimit = Math.min(CFG.maxRadius, Math.min(bounds.width, bounds.height) * CFG.screenShare);
       for (const ball of balls) {
         ball.r = Math.min(ball.r, radiusLimit);
-        const target = ball.mode === "carried" ? 1 : 0;
-        ball.liftV += (CFG.lift.stiffness * (target - ball.lift) - CFG.lift.damping * ball.liftV) * dt;
-        ball.lift += ball.liftV * dt;
-        ball.stretchV += (-CFG.squash.stiffness * ball.stretch - CFG.squash.damping * ball.stretchV) * dt;
-        ball.stretch += ball.stretchV * dt;
+        spring(ball, "lift", "liftV", ball.mode === "carried" ? 1 : 0, CFG.lift.stiffness, CFG.lift.damping, dt);
+        spring(ball, "stretch", "stretchV", 0, CFG.squash.stiffness, CFG.squash.damping, dt);
         const prevX = ball.x;
         const prevY = ball.y;
 
@@ -501,10 +510,8 @@ export function createSnowballs() {
           const steps = Math.max(1, Math.ceil(dt * 120));
           const h = dt / steps;
           for (let k = 0; k < steps; k++) {
-            ball.vx += (stiffness * (pointer.x - ball.x) - damping * ball.vx) * h;
-            ball.vy += (stiffness * (pointer.y - ball.y) - damping * ball.vy) * h;
-            ball.x += ball.vx * h;
-            ball.y += ball.vy * h;
+            spring(ball, "x", "vx", pointer.x, stiffness, damping, h);
+            spring(ball, "y", "vy", pointer.y, stiffness, damping, h);
           }
           let rolled: { s: Surface; along: number } | null = null;
           for (const s of surfaces.values()) {
@@ -515,7 +522,7 @@ export function createSnowballs() {
             const resting = ball.el === s.el;
             if (!resting && hit.depth > Math.max(LEDGE_SLOP, ball.r * CFG.carry.climb)) continue;
             const [, pointerLy] = toLocal(s, pointer.x, pointer.y);
-            const rest = -s.halfH - capHeightAt(s.cap, hit.along) - rl;
+            const rest = edgeY(s, hit.along) - rl;
             if (pointerLy > rest + Math.max(rl * 1.5, CFG.carry.pressThrough / s.scale)) continue;
             ball.x += hit.nx * hit.depth;
             ball.y += hit.ny * hit.depth;
@@ -542,7 +549,7 @@ export function createSnowballs() {
           }
           for (const other of balls) {
             if (other === ball || other.r <= 0 || other.mode === "stacked" || other.mode === "carried") continue;
-            collide(other, ball, surfaces, burst);
+            collide(other, ball, surfaces);
           }
           continue;
         }
@@ -595,12 +602,12 @@ export function createSnowballs() {
           ball.x += ball.vx * dt;
           ball.y += ball.vy * dt;
           ball.spin += (ball.vx * dt) / ball.r;
-          const edge = hitEdges(ball, bounds, dt, burst);
+          const edge = hitEdges(ball, bounds, dt);
           if (edge === "splat") continue;
           const onFloor = edge === "floor";
           if (!onFloor) ball.y -= scrollDelta;
-          hitSurfaces(ball, surfaces, burst, prevX, prevY);
-          if (ball.mode === "free" && ball.r > 0) bounceOffBalls(ball, surfaces, burst);
+          hitSurfaces(ball, surfaces, prevX, prevY, now);
+          if (ball.mode === "free" && ball.r > 0) bounceOffBalls(ball, surfaces);
           if (onFloor && ball.vy === 0 && Math.abs(ball.vx) < 12) ball.mode = "parked";
         }
 
@@ -612,8 +619,7 @@ export function createSnowballs() {
       separate(surfaces);
       balls = balls.filter((b) => b.r >= 1);
       if (held && !balls.includes(held)) held = null;
-      findSnowmen(burst);
-      const now = performance.now();
+      findSnowmen(now);
       for (const ball of balls) {
         if (ball.role !== 3) continue;
         laughter.tick(ball, ball.x, ball.y, ball.r, laughAt(now - ball.builtAt), now);

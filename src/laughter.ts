@@ -1,5 +1,5 @@
 import { SNOW } from "./config";
-import { backOut } from "./math";
+import { backOut, clamp } from "./math";
 
 const CFG = SNOW.laughter;
 
@@ -18,6 +18,7 @@ type Ha = {
 };
 
 export function laughAt(elapsed: number) {
+  if (!CFG.enabled) return 0;
   const t = elapsed - CFG.start;
   if (t < 0) return 0;
   if (t < CFG.fit) return Math.min(1, t / 150, (CFG.fit - t) / 600);
@@ -47,7 +48,7 @@ export function createLaughter() {
         y: y - r * 0.2,
         vx: side * (30 + Math.random() * 50),
         vy: -(110 + Math.random() * 70),
-        size: Math.min(CFG.maxSize, Math.max(CFG.minSize, r * 0.42)) * (0.8 + Math.random() * 0.4),
+        size: clamp(r * 0.42, CFG.minSize, CFG.maxSize) * (0.8 + Math.random() * 0.4),
         tilt: side * (0.08 + Math.random() * 0.18),
         wobble: Math.random() * Math.PI * 2,
         text: CFG.words[Math.floor(Math.random() * CFG.words.length)],
@@ -96,7 +97,6 @@ export function createLaughter() {
         ctx.restore();
       }
       ctx.restore();
-      ctx.globalAlpha = 1;
     },
 
     clear() {

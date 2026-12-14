@@ -1,10 +1,9 @@
 import { createCap, regrow, type Cap } from "./caps";
 import { SNOW, type SnowTone } from "./config";
-import { localX, toWorld, type Surface } from "./geometry";
+import { localX, toWorld, worldPoint, type Surface } from "./geometry";
 import {
   beginPass,
   edgeTone,
-  isEdgeShown,
   isRejected,
   placementOf,
   rejectSurface,
@@ -20,6 +19,7 @@ type Found = {
   tone: SnowTone;
   frozen: boolean;
   pinned: boolean;
+  live: boolean;
 };
 
 const MAX_SURFACES = 60;
@@ -37,10 +37,9 @@ function placementFor(el: Element, rect: DOMRect) {
 }
 
 export function refreshSpans(s: Surface) {
-  const spans = visibleSpans(s.el, s.cap.span, (along) => toWorld(s, localX(s, along), -s.halfH + 2));
-  const whole = spans.length === 1 && spans[0][0] === 0 && spans[0][1] === s.cap.span;
-  s.spans = whole ? null : spans;
-  return spans.length > 0;
+  const spans = visibleSpans(s.el, s.cap.span, (along) => toWorld(s, localX(s, along), -s.halfH + 2), "move");
+  s.spans = spans;
+  return spans?.length !== 0;
 }
 
 export function createTracker(selector: string) {
@@ -129,7 +128,16 @@ export function createTracker(selector: string) {
       if (!flat || Math.abs(angle) > maxSlope) continue;
       const tone = edgeTone(el, info, rect);
       if (!tone) continue;
-      found.set(el, { rect, radius: info.radius, angle, scale, tone, frozen: info.frozen, pinned: info.pinned });
+      found.set(el, {
+        rect,
+        radius: info.radius,
+        angle,
+        scale,
+        tone,
+        frozen: info.frozen,
+        pinned: info.pinned,
+        live: angle !== 0 || scale !== 1 || score > 0.1,
+      });
     }
     return found;
   };
@@ -151,9 +159,22 @@ export function createTracker(selector: string) {
     const previous = surfaces.get(el);
     const shown = previous && !previous.leaving;
     if (!shown && !settled.has(el) && !isSteady(el, f.rect)) return null;
+    if ("checkVisibility" in el && !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) {
+      return null;
+    }
     const cx = f.rect.left + f.rect.width / 2;
     const cy = f.rect.top + f.rect.height / 2;
-    const surface: Surface = {
+    const span = halfW * 2 - inset * 2;
+    const cos = Math.cos(f.angle);
+    const sin = Math.sin(f.angle);
+    const spans = visibleSpans(
+      el,
+      span,
+      (along) => worldPoint(cx, cy, cos, sin, scale, along - (halfW - inset), -halfH + 2),
+      "measure",
+    );
+    if (spans?.length === 0) return null;
+    return {
       el,
       cx,
       cy,
@@ -163,25 +184,22 @@ export function createTracker(selector: string) {
       halfH,
       scale,
       angle: f.angle,
-      cos: Math.cos(f.angle),
-      sin: Math.sin(f.angle),
+      cos,
+      sin,
       inset,
-      live: f.angle !== 0 || scale !== 1 || (spin.get(el)?.score ?? 0) > 0.1,
+      live: f.live,
       flat: true,
       tone: f.tone,
-      cap: capFor(el, halfW * 2 - inset * 2, f.frozen ? halfH * 2 : 0),
+      cap: capFor(el, span, f.frozen ? halfH * 2 : 0),
       alpha: previous?.alpha ?? 0,
       leaving: false,
       misses: 0,
       pageX: cx + window.scrollX,
       pageY: cy + window.scrollY,
       movedAt: previous?.movedAt ?? 0,
-      spans: null,
+      spans,
       pinned: f.pinned,
     };
-    const probe = [-0.4, 0, 0.4].map((t) => toWorld(surface, t * (halfW - inset), -halfH + 2));
-    if (!isEdgeShown(el, probe) || !refreshSpans(surface)) return null;
-    return surface;
   };
 
   return {

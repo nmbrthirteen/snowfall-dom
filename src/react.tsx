@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { createSnowfall, type Snowfall as SnowfallInstance, type SnowfallOptions } from "./index";
+import { createSnowfall, type Snowfall as SnowfallInstance, type SnowfallOptions } from "./index.js";
 
 export type SnowfallProps = SnowfallOptions & {
   paused?: boolean;

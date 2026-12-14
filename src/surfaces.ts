@@ -72,24 +72,21 @@ function backgroundBehind(node: Element | null): string {
   return color;
 }
 
-function isEffectLayer(el: Element): boolean {
+function ancestorPinned(el: Element, own: CSSStyleDeclaration): boolean | null {
+  let pinned = false;
   for (let node: Element | null = el; node && node !== document.body; node = node.parentElement) {
-    const filter = getComputedStyle(node).filter;
-    if (filter !== "none" && filter !== "blur(0px)") return true;
-    const loops = node
-      .getAnimations()
-      .some((a) => a.playState === "running" && a.effect?.getComputedTiming().iterations === Infinity);
-    if (loops) return true;
+    const s = node === el ? own : getComputedStyle(node);
+    if (s.filter !== "none" && s.filter !== "blur(0px)") return null;
+    if (
+      node
+        .getAnimations()
+        .some((a) => a.playState === "running" && a.effect?.getComputedTiming().iterations === Infinity)
+    ) {
+      return null;
+    }
+    if (s.position === "fixed" || s.position === "sticky") pinned = true;
   }
-  return false;
-}
-
-function isPinned(el: Element): boolean {
-  for (let node: Element | null = el; node && node !== document.body; node = node.parentElement) {
-    const position = getComputedStyle(node).position;
-    if (position === "fixed" || position === "sticky") return true;
-  }
-  return false;
+  return pinned;
 }
 
 function edgeKind(el: Element, style: CSSStyleDeclaration): EdgeKind | null {
@@ -113,13 +110,14 @@ export function surfaceInfo(el: Element): SurfaceInfo | null {
   const style = getComputedStyle(el);
   if (style.visibility === "hidden" || Number(style.opacity) < 0.5) return null;
   const kind = edgeKind(el, style);
+  const pinned = kind && !el.closest(SNOW_IGNORE_SELECTOR) ? ancestorPinned(el, style) : null;
   const info =
-    kind && !el.closest(SNOW_IGNORE_SELECTOR) && !isEffectLayer(el)
+    kind && pinned !== null
       ? {
           radius: parseFloat(style.borderTopLeftRadius) || 0,
           kind,
           frozen: el.hasAttribute(SNOW_FROZEN_ATTRIBUTE),
-          pinned: isPinned(el),
+          pinned,
         }
       : null;
   cache.set(el, info);
@@ -204,22 +202,24 @@ export function placementOf(el: Element): Placement {
 
 const SPAN_STEP = 6;
 
-const hitTestable = (el: Element) => getComputedStyle(el).pointerEvents !== "none";
-
 export function visibleSpans(
   el: Element,
   span: number,
   pointAt: (along: number) => readonly [number, number],
-): Array<[number, number]> {
-  if (!hitTestable(el)) return [[0, span]];
+  mode: "measure" | "move",
+): Array<[number, number]> | null {
+  if (getComputedStyle(el).pointerEvents === "none") return null;
   const shownAt = (along: number) => {
     const [x, y] = pointAt(along);
     const hit = document.elementFromPoint(x, y);
     return hit !== null && el.contains(hit);
   };
   const quick = [0, 0.25, 0.5, 0.75, 1].map((t) => shownAt(t * span));
-  if (quick.every(Boolean)) return [[0, span]];
+  if (quick.every(Boolean)) return null;
   if (!quick.some(Boolean)) return [];
+  if (mode === "measure" && !quick[2]) {
+    if (!shownAt(0.3 * span) && !shownAt(0.7 * span)) return [];
+  }
   const spans: Array<[number, number]> = [];
   const steps = Math.max(1, Math.ceil(span / SPAN_STEP));
   let start = -1;
@@ -236,17 +236,6 @@ export function visibleSpans(
     previous = along;
   }
   if (start >= 0) spans.push([start, span]);
+  if (spans.length === 1 && spans[0][0] === 0 && spans[0][1] === span) return null;
   return spans;
-}
-
-export function isEdgeShown(el: Element, points: ReadonlyArray<readonly [number, number]>): boolean {
-  if ("checkVisibility" in el && !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) {
-    return false;
-  }
-  if (!hitTestable(el)) return true;
-  for (const [x, y] of points) {
-    const hit = document.elementFromPoint(x, y);
-    if (hit && el.contains(hit)) return true;
-  }
-  return false;
 }

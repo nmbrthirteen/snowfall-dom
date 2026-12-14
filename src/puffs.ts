@@ -9,8 +9,6 @@ export function createPuffs(dot: Dot) {
   const puffs: Puff[] = [];
 
   return {
-    room: () => SNOW.brush.maxPuffs - puffs.length,
-
     burst(x: number, y: number, count: number, kick = 0, size = 1) {
       const room = Math.min(count, SNOW.brush.maxPuffs - puffs.length);
       for (let i = 0; i < room; i++) {
@@ -27,6 +25,7 @@ export function createPuffs(dot: Dot) {
     },
 
     sprinkle(x: number, y: number) {
+      if (puffs.length >= SNOW.brush.maxPuffs) return false;
       puffs.push({
         x: x + (Math.random() - 0.5) * 8,
         y,
@@ -36,6 +35,7 @@ export function createPuffs(dot: Dot) {
         age: 0,
         life: 0.5 + Math.random() * 0.3,
       });
+      return true;
     },
 
     update(dt: number, scrollDelta: number, settle: Settle) {

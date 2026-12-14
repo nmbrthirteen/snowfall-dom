@@ -9,6 +9,7 @@ describe("optionsFromDataset", () => {
   test("reads every supported attribute", () => {
     const options = optionsFromDataset({
       flakes: "80",
+      speed: "1.5",
       zIndex: "500",
       startDelay: "1200",
       interactive: "false",
@@ -23,6 +24,7 @@ describe("optionsFromDataset", () => {
     });
     expect(options).toEqual({
       flakes: 80,
+      speed: 1.5,
       zIndex: 500,
       startDelay: 1200,
       interactive: false,
@@ -38,6 +40,10 @@ describe("optionsFromDataset", () => {
 
   test("uses the default season keyword", () => {
     expect(optionsFromDataset({ season: "default" }).season).toEqual({ start: [12, 1], end: [1, 6] });
+  });
+
+  test("turns the snowman off", () => {
+    expect(optionsFromDataset({ snowman: "false" })).toEqual({ snowman: false });
   });
 
   test("turns the toggle off", () => {
@@ -63,5 +69,24 @@ describe("optionsFromDataset", () => {
     expect(options.toggle).toBeUndefined();
     expect(Object.keys(options)).toEqual([]);
     expect(warn).toHaveBeenCalledTimes(5);
+  });
+});
+
+describe("snowman attributes", () => {
+  test("customizes the laugh and confetti", () => {
+    expect(
+      optionsFromDataset({ laughWords: "HO, HO HO,", laughColors: "#ff0000,#00ff00", confettiColors: "#ffffff" }).snowman,
+    ).toEqual({
+      laugh: { words: ["HO", "HO HO"], colors: ["#ff0000", "#00ff00"] },
+      confetti: { colors: ["#ffffff"] },
+    });
+  });
+
+  test("turns the laugh and confetti off on their own", () => {
+    expect(optionsFromDataset({ laugh: "false", confetti: "false" }).snowman).toEqual({ laugh: false, confetti: false });
+  });
+
+  test("ignores customizations when the snowman is off", () => {
+    expect(optionsFromDataset({ snowman: "false", laughWords: "HO" }).snowman).toBe(false);
   });
 });

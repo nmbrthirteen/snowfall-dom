@@ -1,5 +1,5 @@
-import { optionsFromDataset } from "./dataset";
-import { createSnowfall, isSnowSeason, type Snowfall } from "./index";
+import { optionsFromDataset } from "./dataset.js";
+import { createSnowfall, isSnowSeason, type Snowfall } from "./index.js";
 
 type GlobalApi = {
   createSnowfall: typeof createSnowfall;
