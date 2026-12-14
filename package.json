@@ -14,6 +14,14 @@
   ],
   "license": "MIT",
   "author": "Nika Siradze",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nmbrthirteen/snowfall-dom.git"
+  },
+  "homepage": "https://nikusha.com/tools/snowfall",
+  "bugs": {
+    "url": "https://github.com/nmbrthirteen/snowfall-dom/issues"
+  },
   "type": "module",
   "sideEffects": [
     "./dist/cdn/snowfall.js"
