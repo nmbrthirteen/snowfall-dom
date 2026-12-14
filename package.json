@@ -1,0 +1,68 @@
+{
+  "name": "snowfall-dom",
+  "version": "0.1.0",
+  "description": "Snow that falls on your page, settles on your elements, and rolls into snowballs. One script tag, zero dependencies.",
+  "keywords": [
+    "snow",
+    "snowfall",
+    "canvas",
+    "christmas",
+    "winter",
+    "holiday",
+    "animation",
+    "react"
+  ],
+  "license": "MIT",
+  "author": "Nika Siradze",
+  "type": "module",
+  "sideEffects": [
+    "./dist/cdn/snowfall.js"
+  ],
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "unpkg": "./dist/cdn/snowfall.js",
+  "jsdelivr": "./dist/cdn/snowfall.js",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./react": {
+      "types": "./dist/react.d.ts",
+      "import": "./dist/react.js"
+    },
+    "./global": "./dist/cdn/snowfall.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "rm -rf dist && bun run build:npm && bun run build:cdn && bun run build:types",
+    "build:npm": "esbuild src/index.ts src/react.tsx --bundle --format=esm --splitting --target=es2020 --minify --log-level=warning --external:react --outdir=dist",
+    "build:cdn": "esbuild src/auto.ts --bundle --format=esm --splitting --target=es2020 --minify --log-level=warning --outdir=dist/cdn --entry-names=snowfall",
+    "build:types": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "bun test",
+    "size": "bun scripts/size.ts",
+    "check": "bun run typecheck && bun test && bun run build && bun run size",
+    "demo": "bun demo/index.html"
+  },
+  "peerDependencies": {
+    "react": "19.2.3"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/bun": "1.3.14",
+    "@types/react": "19.2.7",
+    "esbuild": "0.25.0",
+    "typescript": "5.9.3"
+  }
+}

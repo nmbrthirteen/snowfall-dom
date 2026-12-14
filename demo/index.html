@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>snowfall-dom demo</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0b0d12;
+        --panel: #151a24;
+        --card: #1d2433;
+        --line: #2c3547;
+        --text: #eef1f6;
+        --muted: #9aa5b8;
+        --accent: #7cc4f2;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font: 16px/1.5 system-ui, sans-serif;
+      }
+      header {
+        position: sticky;
+        top: 0;
+        z-index: 10;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 14px 24px;
+        background: var(--panel);
+        border-bottom: 1px solid var(--line);
+      }
+      main {
+        max-width: 1100px;
+        margin: 0 auto;
+        padding: 48px 16px 120px;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: clamp(32px, 6vw, 56px);
+        line-height: 1.05;
+      }
+      p {
+        margin: 0;
+        color: var(--muted);
+      }
+      .controls {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+        gap: 16px;
+        margin: 40px 0;
+        padding: 20px;
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 16px;
+      }
+      label {
+        display: grid;
+        gap: 6px;
+        font-size: 14px;
+        color: var(--muted);
+      }
+      .check {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      input,
+      select {
+        font: inherit;
+        color: var(--text);
+        accent-color: var(--accent);
+      }
+      select {
+        padding: 6px 8px;
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+        gap: 24px;
+      }
+      .card {
+        padding: 20px;
+        background: var(--card);
+        border-radius: 16px;
+      }
+      .card h2 {
+        margin: 0 0 6px;
+        font-size: 18px;
+      }
+      .photo {
+        height: 140px;
+        margin-bottom: 16px;
+        border-radius: 10px;
+        background: #2a3446;
+      }
+      .outlined {
+        background: transparent;
+        border: 1px solid var(--line);
+      }
+      .frozen {
+        background: #1a3550;
+      }
+      pre {
+        overflow-x: auto;
+        margin: 40px 0 0;
+        padding: 16px;
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        font-size: 13px;
+      }
+      button {
+        padding: 8px 14px;
+        font: inherit;
+        font-size: 14px;
+        color: var(--text);
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <header data-snow-ignore>
+      <strong>snowfall-dom</strong>
+      <button id="copy" type="button">Copy embed code</button>
+    </header>
+    <main>
+      <h1>Snow that lands on your page</h1>
+      <p>Wait a few seconds for caps to build. Drag snow off a card to roll a snowball. Stack three to build a snowman.</p>
+
+      <form class="controls" id="controls">
+        <label>
+          Flakes <output id="flakes-value">60</output>
+          <input id="flakes" type="range" min="0" max="200" step="10" value="60" />
+        </label>
+        <label>
+          Color
+          <input id="color" type="color" value="#fffbf8" />
+        </label>
+        <label>
+          Button position
+          <select id="position">
+            <option value="bottom-left">Bottom left</option>
+            <option value="bottom-right">Bottom right</option>
+            <option value="top-left">Top left</option>
+            <option value="top-right">Top right</option>
+            <option value="off">Hidden</option>
+          </select>
+        </label>
+        <label class="check"><input id="accumulate" type="checkbox" checked /> Snow caps</label>
+        <label class="check"><input id="interactive" type="checkbox" checked /> Snowballs</label>
+      </form>
+
+      <section class="grid">
+        <article class="card">
+          <div class="photo"></div>
+          <h2>Filled card</h2>
+          <p>Any solid background holds snow.</p>
+        </article>
+        <article class="card outlined">
+          <h2>Outlined card</h2>
+          <p>A visible top border holds snow too.</p>
+        </article>
+        <article class="card frozen" data-snow-frozen>
+          <h2>Frozen card</h2>
+          <p>Marked with data-snow-frozen. It grows ice and icicles.</p>
+        </article>
+        <article class="card" data-snow-ignore>
+          <h2>Ignored card</h2>
+          <p>Marked with data-snow-ignore. Snow passes it by.</p>
+        </article>
+        <article class="card">
+          <h2>Plain card</h2>
+          <p>Long edges grow icicles once the snow gets deep.</p>
+        </article>
+        <article class="card">
+          <div class="photo"></div>
+          <h2>Image card</h2>
+          <p>Images and videos catch snow on their own.</p>
+        </article>
+      </section>
+
+      <pre id="snippet"></pre>
+    </main>
+    <script type="module" src="./demo.ts"></script>
+  </body>
+</html>
