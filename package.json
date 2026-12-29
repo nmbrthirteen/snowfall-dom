@@ -1,6 +1,6 @@
 {
   "name": "snowfall-dom",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Snow that falls on your page, settles on your elements, and rolls into snowballs. One script tag, zero dependencies.",
   "keywords": [
     "snow",

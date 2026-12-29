@@ -18,8 +18,10 @@ export function createCapSprites(zIndex: number) {
     position: "absolute",
     left: "0",
     top: "0",
-    width: "0",
+    width: "100%",
     height: "0",
+    overflowX: "clip",
+    overflowY: "visible",
     pointerEvents: "none",
     zIndex: String(zIndex),
   });
